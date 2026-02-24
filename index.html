@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="lo">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PMC 3D Load Planner v2.0</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Fonts & Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body { font-family: 'Noto Sans Lao', sans-serif; overflow: hidden; background-color: #0f172a; }
+        .sidebar-scroll::-webkit-scrollbar { width: 6px; }
+        .sidebar-scroll::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        canvas { display: block; outline: none; }
+        
+        /* ເຊື່ອງພື້ນທີ່ປຣິນໃນເວລາໃຊ້ງານປົກກະຕິ */
+        #printArea { display: none; }
+
+        /* ຕັ້ງຄ່າໜ້າເຈ້ຍປຣິນ (Print Styles) */
+        @media print {
+            body * { visibility: hidden; }
+            #printArea, #printArea * { visibility: visible; }
+            #printArea { 
+                display: block; 
+                position: absolute; 
+                left: 0; top: 0; 
+                width: 100%; 
+                background: white; 
+                color: black;
+                padding: 20px;
+            }
+            @page { size: A4 portrait; margin: 15mm; }
+            .print-table th { background-color: #f1f5f9 !important; -webkit-print-color-adjust: exact; }
+            /* ເຊື່ອງເມນູຕ່າງໆ */
+            #sidebar, #canvas-container { display: none !important; }
+        }
+    </style>
+</head>
+<body class="flex h-screen text-slate-200">
+
+    <!-- ແຜງຄວບຄຸມດ້ານຊ້າຍ (Sidebar) -->
+    <div class="w-96 bg-slate-800 border-r border-slate-700 flex flex-col z-10 shadow-2xl" id="sidebar">
+        <!-- Header & Container Select -->
+        <div class="p-5 border-b border-slate-700">
+            <h1 class="text-xl font-bold text-emerald-400 flex items-center gap-2 mb-3">
+                <i class="fa-solid fa-cube"></i> PMC Load Planner 2.0
+            </h1>
+            
+            <!-- ປຸ່ມເລືອກປະເພດຕູ້ -->
+            <label class="block text-xs text-slate-400 mb-1">ເລືອກປະເພດຕູ້ຄອນເທນເນີ້ (Container Type):</label>
+            <select id="containerType" onchange="changeContainer()" class="w-full bg-slate-900 border border-emerald-600 rounded p-2 text-sm text-white font-semibold focus:border-emerald-400 outline-none">
+                <option value="40HQ">40 HQ (L: 12.0m x W: 2.35m x H: 2.69m)</option>
+                <option value="40GP">40 GP (L: 12.0m x W: 2.35m x H: 2.38m)</option>
+                <option value="20FT">20 FT (L: 5.89m x W: 2.35m x H: 2.38m)</option>
+            </select>
+        </div>
+
+        <!-- ຟອມປ້ອນຂໍ້ມູນ -->
+        <div class="p-4 border-b border-slate-700 bg-slate-800/50">
+            <h2 class="text-sm font-semibold text-slate-300 mb-3"><i class="fa-solid fa-plus-circle"></i> ເພີ່ມສິນຄ້າເຂົ້າຕູ້</h2>
+            
+            <div class="grid grid-cols-2 gap-3 mb-3">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">ລະຫັດ / ຊື່</label>
+                    <input type="text" id="itemName" class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-sm text-white focus:border-emerald-500 outline-none" placeholder="ເຊັ່ນ: VBRL5838">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">ຈຳນວນແກັດ</label>
+                    <input type="number" id="itemQty" class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-sm text-white focus:border-emerald-500 outline-none" value="10" min="1">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 mb-4">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">ຍາວ (L) cm</label>
+                    <input type="number" id="itemL" class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-sm text-white focus:border-emerald-500 outline-none" value="65.5">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">ກວ້າງ (W) cm</label>
+                    <input type="number" id="itemW" class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-sm text-white focus:border-emerald-500 outline-none" value="43.9">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">ສູງ (H) cm</label>
+                    <input type="number" id="itemH" class="w-full bg-slate-900 border border-slate-600 rounded p-2 text-sm text-white focus:border-emerald-500 outline-none" value="37.2">
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button onclick="addItem()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded transition text-sm shadow-lg">
+                    <i class="fa-solid fa-box-open"></i> ເພີ່ມລົງຕູ້
+                </button>
+                <button onclick="loadSampleData()" class="bg-slate-600 hover:bg-slate-500 text-white font-semibold py-2 px-3 rounded transition text-sm" title="ໂຫຼດຂໍ້ມູນຕົວຢ່າງ">
+                    <i class="fa-solid fa-bolt"></i> ຕົວຢ່າງ
+                </button>
+            </div>
+        </div>
+
+        <!-- Dashboard ສັງລວມ -->
+        <div class="p-4 grid grid-cols-2 gap-3 bg-slate-900/50">
+            <div class="bg-slate-800 p-3 rounded border border-slate-700">
+                <div class="text-[10px] text-slate-400">ລວມແກັດທັງໝົດ</div>
+                <div class="text-xl font-bold text-white" id="totalQty">0</div>
+            </div>
+            <div class="bg-slate-800 p-3 rounded border border-slate-700">
+                <div class="text-[10px] text-slate-400">ບໍລິມາດລວມ (CBM)</div>
+                <div class="text-xl font-bold text-emerald-400" id="totalCBM">0.00</div>
+            </div>
+        </div>
+
+        <!-- ລາຍການສິນຄ້າໃນຕູ້ -->
+        <div class="flex-1 overflow-y-auto sidebar-scroll p-4" id="cartList">
+            <div class="text-center text-slate-500 text-sm mt-10">
+                ຍັງບໍ່ມີສິນຄ້າໃນຕູ້<br>ເພີ່ມສິນຄ້າດ້ານເທິງເພື່ອເລີ່ມຕົ້ນ
+            </div>
+        </div>
+
+        <!-- ປຸ່ມ Print ແລະ Clear -->
+        <div class="p-4 border-t border-slate-700 flex gap-2">
+            <button onclick="clearAll()" class="w-1/3 bg-red-900/50 hover:bg-red-800/50 text-red-300 border border-red-800/50 font-semibold py-2 rounded transition text-sm">
+                <i class="fa-solid fa-trash-can"></i> ລຶບ
+            </button>
+            <button onclick="printReport()" class="w-2/3 bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 rounded transition text-sm shadow-lg shadow-blue-900/50">
+                <i class="fa-solid fa-print"></i> ປຣິນລາຍງານ (Print)
+            </button>
+        </div>
+    </div>
+
+    <!-- ພື້ນທີ່ສະແດງ 3D -->
+    <div class="flex-1 relative" id="canvas-container">
+        <!-- Loading Indicator -->
+        <div id="loading" class="hidden absolute inset-0 bg-slate-900/80 z-20 flex flex-col items-center justify-center">
+            <div class="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+            <div class="mt-4 text-emerald-400 font-semibold">ກຳລັງຄຳນວນການຈັດລຽງ...</div>
+        </div>
+        
+        <div class="absolute bottom-6 left-6 bg-slate-800/80 backdrop-blur px-4 py-2 rounded-lg text-xs text-slate-300 border border-slate-700 z-10 shadow-lg">
+            <i class="fa-solid fa-mouse"></i> ຄລິກຊ້າຍເພື່ອໝຸນ | ກົງລໍ້ເພື່ອຊູມ | ຄລິກຂວາເພື່ອເລື່ອນ
+        </div>
+        <div class="absolute top-6 right-6 bg-slate-800/80 backdrop-blur px-4 py-3 rounded-lg border border-slate-700 z-10 shadow-lg w-64">
+            <div class="flex justify-between text-xs text-slate-400 mb-1">
+                <span id="cbmLabelName">ຕູ້ 40HQ</span>
+                <span>Max: <span id="cbmLabelMax">76.04</span> CBM</span>
+            </div>
+            <div class="w-full h-3 bg-slate-700 rounded-full overflow-hidden">
+                <div id="cbmBar" class="h-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <div class="text-right text-xs font-bold text-slate-200 mt-1"><span id="cbmPercent">0</span>% Used</div>
+        </div>
+    </div>
+
+    <!-- ພື້ນທີ່ສຳລັບ Print (ຈະຖືກເຊື່ອງໄວ້ຈົນກວ່າຈະກົດປຣິນ) -->
+    <div id="printArea">
+        <div style="text-align: center; margin-bottom: 20px;">
+            <h1 style="font-size: 24px; font-weight: bold; color: #1e293b; margin: 0;">ແຜນການໂຫຼດຕູ້ຄອນເທນເນີ້ (Container Load Plan)</h1>
+            <p style="color: #64748b; margin-top: 5px;" id="printDate">ວັນທີ: --/--/----</p>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; margin-bottom: 20px; background: #f8fafc; padding: 15px; border: 1px solid #e2e8f0; border-radius: 8px;">
+            <div>
+                <p style="margin: 0; color: #64748b; font-size: 12px;">ປະເພດຕູ້ (Container)</p>
+                <p style="margin: 0; font-size: 18px; font-weight: bold; color: #0f172a;" id="printType">40HQ</p>
+            </div>
+            <div>
+                <p style="margin: 0; color: #64748b; font-size: 12px;">ລວມຈຳນວນແກັດ (Total CTN)</p>
+                <p style="margin: 0; font-size: 18px; font-weight: bold; color: #0f172a;" id="printQtySum">0</p>
+            </div>
+            <div>
+                <p style="margin: 0; color: #64748b; font-size: 12px;">ບໍລິມາດລວມ (Total CBM)</p>
+                <p style="margin: 0; font-size: 18px; font-weight: bold; color: #10b981;" id="printCbmSum">0.00</p>
+            </div>
+        </div>
+
+        <!-- ພາບແຄັບໜ້າຈໍ 3D -->
+        <div style="border: 2px solid #e2e8f0; border-radius: 8px; overflow: hidden; margin-bottom: 20px; height: 350px;">
+            <img id="printImage" src="" style="width: 100%; height: 100%; object-fit: cover;" alt="3D Plan">
+        </div>
+
+        <!-- ຕາຕະລາງລາຍການສິນຄ້າ -->
+        <table class="print-table" style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 40px;">
+            <thead>
+                <tr>
+                    <th style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">ລ/ດ</th>
+                    <th style="border: 1px solid #cbd5e1; padding: 8px; text-align: left;">ລະຫັດ / ຊື່ສິນຄ້າ</th>
+                    <th style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">ຂະໜາດ L x W x H (cm)</th>
+                    <th style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">ຈຳນວນ (CTN)</th>
+                    <th style="border: 1px solid #cbd5e1; padding: 8px; text-align: right;">CBM ລວມ</th>
+                </tr>
+            </thead>
+            <tbody id="printTbody">
+                <!-- ຂໍ້ມູນຈະຖືກຕື່ມໃສ່ຕອນກົດປຣິນ -->
+            </tbody>
+        </table>
+
+        <!-- ບ່ອນເຊັນຊື່ -->
+        <div style="display: flex; justify-content: space-between; text-align: center; margin-top: 50px;">
+            <div style="width: 30%;">
+                <div style="border-bottom: 1px solid #000; height: 30px; margin-bottom: 5px;"></div>
+                <p style="font-weight: bold; font-size: 12px; margin: 0;">ຜູ້ຈັດກຽມແຜນ (Prepared By)</p>
+                <p style="font-size: 10px; color: #64748b;">PMC Department</p>
+            </div>
+            <div style="width: 30%;">
+                <div style="border-bottom: 1px solid #000; height: 30px; margin-bottom: 5px;"></div>
+                <p style="font-weight: bold; font-size: 12px; margin: 0;">ຜູ້ກວດກາ (Checked By)</p>
+                <p style="font-size: 10px; color: #64748b;">PMC Manager</p>
+            </div>
+            <div style="width: 30%;">
+                <div style="border-bottom: 1px solid #000; height: 30px; margin-bottom: 5px;"></div>
+                <p style="font-weight: bold; font-size: 12px; margin: 0;">ຜູ້ໂຫຼດເຄື່ອງ (Loaded By)</p>
+                <p style="font-size: 10px; color: #64748b;">Warehouse Supervisor</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- ຖານຂໍ້ມູນຂະໜາດຕູ້ ---
+        const containerSpecs = {
+            "40HQ": { l: 1203, w: 235, h: 269, maxCbm: 76.04 },
+            "40GP": { l: 1203, w: 235, h: 238, maxCbm: 67.28 },
+            "20FT": { l: 589,  w: 235, h: 238, maxCbm: 33.20 }
+        };
+
+        let items = [];
+        let currentContainer = "40HQ";
+        let containerL = containerSpecs["40HQ"].l;
+        let containerW = containerSpecs["40HQ"].w;
+        let containerH = containerSpecs["40HQ"].h;
+        let maxCBM = containerSpecs["40HQ"].maxCbm;
+        const scale = 0.05;
+        const colorPalette = ["#ef4444", "#3b82f6", "#22c55e", "#eab308", "#a855f7", "#ec4899", "#f97316", "#14b8a6"];
+
+        // --- ລະບົບ 3D (Three.js) ---
+        let scene, camera, renderer, controls;
+        let containerMesh, containerLine;
+        let boxesGroup = new THREE.Group();
+
+        function init3D() {
+            const canvas = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0f172a);
+            
+            camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / canvas.clientHeight, 0.1, 1000);
+            camera.position.set(-60, 40, 80);
+
+            // preserveDrawingBuffer: true ຕ້ອງເປີດໄວ້ ເພື່ອໃຫ້ສາມາດ Capture ຮູບ 3D ໄປປຣິນໄດ້
+            renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+            renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+            renderer.shadowMap.enabled = true;
+            canvas.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+            dirLight.position.set(-20, 50, 30);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+
+            drawContainer();
+            scene.add(boxesGroup);
+
+            const gridHelper = new THREE.GridHelper(100, 50, 0x334155, 0x0f172a);
+            gridHelper.position.y = -0.1;
+            scene.add(gridHelper);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = canvas.clientWidth / canvas.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+            });
+            animate();
+        }
+
+        // ຟັງຊັນສ້າງຂອບຕູ້ (ເວລາປ່ຽນປະເພດຕູ້ ມັນຈະແຕ້ມໃໝ່)
+        function drawContainer() {
+            if (containerMesh) scene.remove(containerMesh);
+            if (containerLine) scene.remove(containerLine);
+
+            const L = containerL * scale, W = containerW * scale, H = containerH * scale;
+            const geo = new THREE.BoxGeometry(L, H, W);
+            const mat = new THREE.MeshPhysicalMaterial({ color: 0x64748b, transparent: true, opacity: 0.1, side: THREE.BackSide });
+            
+            containerMesh = new THREE.Mesh(geo, mat);
+            containerMesh.position.set(0, H/2, 0);
+            scene.add(containerMesh);
+
+            const edges = new THREE.EdgesGeometry(geo);
+            containerLine = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x38bdf8, linewidth: 1 }));
+            containerLine.position.copy(containerMesh.position);
+            scene.add(containerLine);
+            
+            controls.target.set(0, H/2, 0);
+            
+            // ປັບມຸມກ້ອງໃຫ້ພໍດີກັບຕູ້ໃໝ່
+            camera.position.set(-L * 0.8, H * 1.5, W * 2.5);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // --- ລະບົບ Logic ຂອງແອັບ ---
+
+        // ເມື່ອປ່ຽນປະເພດຕູ້ ໃນ Dropdown
+        function changeContainer() {
+            const select = document.getElementById('containerType');
+            currentContainer = select.value;
+            
+            // ອັບເດດຄ່າຕົວແປ
+            containerL = containerSpecs[currentContainer].l;
+            containerW = containerSpecs[currentContainer].w;
+            containerH = containerSpecs[currentContainer].h;
+            maxCBM = containerSpecs[currentContainer].maxCbm;
+
+            // ອັບເດດປ້າຍບອກ CBM ດ້ານຂວາເທິງ
+            document.getElementById('cbmLabelName').innerText = "ຕູ້ " + currentContainer;
+            document.getElementById('cbmLabelMax').innerText = maxCBM.toFixed(2);
+
+            // ແຕ້ມຕູ້ໃໝ່ ແລະ ຄິດໄລ່ການຈັດລຽງໃໝ່
+            drawContainer();
+            updateUI(); 
+        }
+
+        function addItem() {
+            const name = document.getElementById('itemName').value || "Item-" + (items.length + 1);
+            const qty = parseInt(document.getElementById('itemQty').value) || 0;
+            const l = parseFloat(document.getElementById('itemL').value) || 0;
+            const w = parseFloat(document.getElementById('itemW').value) || 0;
+            const h = parseFloat(document.getElementById('itemH').value) || 0;
+
+            if (qty <= 0 || l <= 0 || w <= 0 || h <= 0) {
+                alert('ກະລຸນາປ້ອນຂໍ້ມູນໃຫ້ຄົບຖ້ວນ ແລະ ຖືກຕ້ອງ');
+                return;
+            }
+
+            const cbm1 = (l * w * h) / 1000000;
+            const color = colorPalette[items.length % colorPalette.length];
+
+            items.push({ id: Date.now(), name, qty, l, w, h, cbm1, totalCbm: cbm1 * qty, color });
+            
+            document.getElementById('itemName').value = '';
+            updateUI();
+        }
+
+        function deleteItem(id) {
+            items = items.filter(i => i.id !== id);
+            updateUI();
+        }
+
+        function clearAll() {
+            if(confirm('ຕ້ອງການລຶບຂໍ້ມູນທັງໝົດແທ້ບໍ່?')) {
+                items = [];
+                updateUI();
+            }
+        }
+
+        function loadSampleData() {
+            items = [
+                { id: 1, name: "UBRL5751 (ແດງ)", qty: 13, l: 65.5, w: 43.9, h: 37.2, cbm1: 0.1069, totalCbm: 1.39, color: "#ef4444" },
+                { id: 2, name: "VBRL5838 (ຟ້າ)", qty: 35, l: 65.5, w: 43.9, h: 37.2, cbm1: 0.1069, totalCbm: 3.74, color: "#3b82f6" },
+                { id: 3, name: "GBRL5655 (ຂຽວ)", qty: 73, l: 64.5, w: 40.0, h: 47.1, cbm1: 0.1215, totalCbm: 8.87, color: "#22c55e" },
+                { id: 4, name: "TBRL5636 (ເຫຼືອງ)", qty: 61, l: 64.5, w: 39.0, h: 46.0, cbm1: 0.1157, totalCbm: 7.05, color: "#eab308" }
+            ];
+            updateUI();
+        }
+
+        function updateUI() {
+            const list = document.getElementById('cartList');
+            let totalQty = 0;
+            let totalCBM = 0;
+
+            if (items.length === 0) {
+                list.innerHTML = `<div class="text-center text-slate-500 text-sm mt-10">ຍັງບໍ່ມີສິນຄ້າໃນຕູ້<br>ເພີ່ມສິນຄ້າດ້ານເທິງເພື່ອເລີ່ມຕົ້ນ</div>`;
+                pack3D(); // Clear 3D
+            } else {
+                list.innerHTML = '';
+                items.forEach(item => {
+                    totalQty += item.qty;
+                    totalCBM += item.totalCbm;
+
+                    list.innerHTML += `
+                        <div class="bg-slate-800 border border-slate-700 rounded-lg p-3 mb-3 flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="w-4 h-12 rounded" style="background-color: ${item.color}"></div>
+                                <div>
+                                    <div class="font-bold text-sm text-white">${item.name}</div>
+                                    <div class="text-[10px] text-slate-400">ຂະໜາດ: ${item.l} x ${item.w} x ${item.h} cm</div>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-emerald-400 font-bold">${item.qty} <span class="text-[10px]">CTN</span></div>
+                                <button onclick="deleteItem(${item.id})" class="text-[10px] text-red-400 hover:text-red-300 mt-1"><i class="fa-solid fa-trash"></i> ລຶບ</button>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+
+            document.getElementById('totalQty').innerText = totalQty;
+            document.getElementById('totalCBM').innerText = totalCBM.toFixed(2);
+            
+            let percent = (totalCBM / maxCBM) * 100;
+            const bar = document.getElementById('cbmBar');
+            
+            document.getElementById('cbmPercent').innerText = percent.toFixed(1);
+
+            if (percent > 100) {
+                bar.style.width = '100%';
+                bar.className = "h-full bg-red-500 transition-all duration-500";
+            } else if (percent > 85) {
+                bar.style.width = percent + '%';
+                bar.className = "h-full bg-yellow-500 transition-all duration-500";
+            } else {
+                bar.style.width = percent + '%';
+                bar.className = "h-full bg-emerald-500 transition-all duration-500";
+            }
+
+            if (items.length > 0) {
+                document.getElementById('loading').classList.remove('hidden');
+                setTimeout(() => {
+                    pack3D();
+                    document.getElementById('loading').classList.add('hidden');
+                }, 100);
+            }
+        }
+
+        // --- ລະບົບ Algorithm ຈັດລຽງຕູ້ (Solid Wall) ---
+        function pack3D() {
+            while(boxesGroup.children.length > 0) boxesGroup.remove(boxesGroup.children[0]);
+            if (items.length === 0) return;
+
+            let allBoxes = [];
+            items.forEach(item => {
+                for(let i=0; i<item.qty; i++) {
+                    allBoxes.push({l: item.l, w: item.w, h: item.h, color: item.color});
+                }
+            });
+            
+            allBoxes.sort((a,b) => (b.l*b.w*b.h) - (a.l*a.w*a.h)); 
+
+            let currentX = -(containerL * scale) / 2;
+            
+            while (allBoxes.length > 0) {
+                let maxL_in_wall = 0;
+                let currentY = 0; 
+                let unplaced = [];
+                
+                while (currentY < containerH * scale) {
+                    let currentZ = -(containerW * scale) / 2;
+                    let rowMaxH = 0;
+                    let placedInRow = false;
+                    let nextUnplaced = [];
+
+                    for(let i=0; i<allBoxes.length; i++) {
+                        let box = allBoxes[i];
+                        let sL = box.l * scale, sW = box.w * scale, sH = box.h * scale;
+
+                        if (currentZ + sW <= (containerW * scale) / 2 + 0.05 && currentY + sH <= containerH * scale + 0.05) {
+                            
+                            const geo = new THREE.BoxGeometry(sL*0.96, sH*0.96, sW*0.96);
+                            const mat = new THREE.MeshStandardMaterial({ color: box.color, roughness: 0.8 });
+                            const mesh = new THREE.Mesh(geo, mat);
+                            
+                            mesh.position.set(currentX + sL/2, currentY + sH/2, currentZ + sW/2);
+                            
+                            const edges = new THREE.EdgesGeometry(geo);
+                            const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x0f172a, transparent:true, opacity:0.3 }));
+                            mesh.add(line);
+
+                            mesh.castShadow = true;
+                            mesh.receiveShadow = true;
+                            boxesGroup.add(mesh);
+
+                            currentZ += sW;
+                            if (sH > rowMaxH) rowMaxH = sH;
+                            if (sL > maxL_in_wall) maxL_in_wall = sL;
+                            placedInRow = true;
+                        } else {
+                            nextUnplaced.push(box);
+                        }
+                    }
+                    allBoxes = nextUnplaced;
+                    if (!placedInRow) break; 
+                    currentY += rowMaxH;
+                }
+                
+                if (maxL_in_wall > 0) {
+                    currentX += maxL_in_wall;
+                    if (currentX > (containerL * scale) / 2) {
+                        // ຕູ້ເຕັມແລ້ວ! ມັນລົ້ນອອກມາທາງໜ້າ
+                        console.log("Container is full!");
+                        break;
+                    }
+                } else {
+                    break; 
+                }
+            }
+        }
+
+        // --- ລະບົບ Print ລາຍງານ ---
+        function printReport() {
+            if(items.length === 0) {
+                alert("ຍັງບໍ່ມີຂໍ້ມູນສິນຄ້າທີ່ຈະປຣິນ!");
+                return;
+            }
+
+            // 1. ໃສ່ວັນທີປະຈຸບັນ
+            const today = new Date();
+            const dateStr = `${today.getDate().toString().padStart(2, '0')}/${(today.getMonth()+1).toString().padStart(2, '0')}/${today.getFullYear()}`;
+            document.getElementById('printDate').innerText = `ວັນທີ: ${dateStr}`;
+
+            // 2. ດຶງຍອດລວມມາໃສ່ໜ້າ Print
+            document.getElementById('printType').innerText = document.getElementById('containerType').value;
+            document.getElementById('printQtySum').innerText = document.getElementById('totalQty').innerText + " CTN";
+            document.getElementById('printCbmSum').innerText = document.getElementById('totalCBM').innerText + " CBM";
+
+            // 3. ແຄັບໜ້າຈໍ 3D (Capture Canvas to Image)
+            // ຕ້ອງ render ອີກຮອບໜຶ່ງເພື່ອໃຫ້ໝັ້ນໃຈວ່າມີພາບຫຼ້າສຸດ
+            renderer.render(scene, camera);
+            const dataURL = renderer.domElement.toDataURL('image/png');
+            document.getElementById('printImage').src = dataURL;
+
+            // 4. ສ້າງຕາຕະລາງສິນຄ້າ
+            const tbody = document.getElementById('printTbody');
+            tbody.innerHTML = '';
+            items.forEach((item, index) => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">${index + 1}</td>
+                        <td style="border: 1px solid #cbd5e1; padding: 8px;">
+                            <span style="display:inline-block; width:12px; height:12px; background-color:${item.color}; border-radius:3px; margin-right:5px; vertical-align:middle;"></span>
+                            ${item.name}
+                        </td>
+                        <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">${item.l} x ${item.w} x ${item.h}</td>
+                        <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: center; font-weight: bold;">${item.qty}</td>
+                        <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: right;">${item.totalCbm.toFixed(2)}</td>
+                    </tr>
+                `;
+            });
+
+            // 5. ສັ່ງ Print!
+            // ໜ່ວງເວລາໜ້ອຍໜຶ່ງເພື່ອໃຫ້ຮູບໂຫຼດສຳເລັດ
+            setTimeout(() => {
+                window.print();
+            }, 500);
+        }
+
+        window.onload = init3D;
+    </script>
+</body>
+</html>
